@@ -417,6 +417,12 @@ export interface OpenAICompletionsCompat {
 	sendSessionAffinityHeaders?: boolean;
 	/** Whether the provider supports long prompt cache retention (`prompt_cache_retention: "24h"` or Anthropic-style `cache_control.ttl: "1h"`, depending on format). Default: true. */
 	supportsLongCacheRetention?: boolean;
+	/** Whether to skip creating a thinking block from `reasoning_content` deltas.
+	 * Use when the provider sends thinking content both in `content` (as plain text)
+	 * and `reasoning_content` — the text is already clean and no separate thinking block is needed.
+	 * Default: false.
+	 */
+	skipThinkingBlock?: boolean;
 }
 
 /** Compatibility settings for OpenAI Responses APIs. */
@@ -457,6 +463,13 @@ export interface AnthropicMessagesCompat {
 	 * Default: true.
 	 */
 	supportsCacheControlOnTools?: boolean;
+	/** Whether the provider supports Anthropic-style `cache_control` markers at all.
+	 * When false, no `cache_control` is attached to system prompt, tools, or messages.
+	 * Some providers only support passive/automatic caching and ignore explicit
+	 * `cache_control` markers (e.g. MiniMax-M3).
+	 * Default: true.
+	 */
+	supportsCacheControl?: boolean;
 	/**
 	 * Whether the model accepts the Anthropic `temperature` request field.
 	 * Claude Opus 4.7+ rejects non-default temperature values.

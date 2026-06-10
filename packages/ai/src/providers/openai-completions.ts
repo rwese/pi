@@ -84,8 +84,12 @@ interface OpenAICompatCacheControl {
 	ttl?: string;
 }
 
-type ResolvedOpenAICompletionsCompat = Omit<Required<OpenAICompletionsCompat>, "cacheControlFormat"> & {
+type ResolvedOpenAICompletionsCompat = Omit<
+	Required<OpenAICompletionsCompat>,
+	"cacheControlFormat" | "skipThinkingBlock"
+> & {
 	cacheControlFormat?: OpenAICompletionsCompat["cacheControlFormat"];
+	skipThinkingBlock?: boolean;
 };
 
 type ChatCompletionInstructionMessageParam = ChatCompletionDeveloperMessageParam | ChatCompletionSystemMessageParam;
@@ -302,15 +306,18 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 						choice.delta.content.length > 0
 					) {
 						const block = ensureTextBlock();
-						block.text += choice.delta.content;
+						// MiniMax sends thinking content in both `reasoning_content` (correct, into a
+						// thinking block) and `content` (incorrect, as <start_of_think> markers). Strip the
+						// thinking markers so they do not appear in the text output.
+						const textDelta = choice.delta.content.replace(/<think>[\s\S]*?<\/think>/g, "");
+						block.text += textDelta;
 						stream.push({
 							type: "text_delta",
 							contentIndex: getContentIndex(block),
-							delta: choice.delta.content,
+							delta: textDelta,
 							partial: output,
 						});
 					}
-
 					// Some endpoints return reasoning in reasoning_content (llama.cpp),
 					// or reasoning (other openai compatible endpoints)
 					// Use the first non-empty reasoning field to avoid duplication
@@ -326,7 +333,7 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 						}
 					}
 
-					if (foundReasoningField) {
+					if (foundReasoningField && !compat.skipThinkingBlock) {
 						const delta = deltaFields[foundReasoningField];
 						if (typeof delta === "string" && delta.length > 0) {
 							const thinkingSignature =
@@ -401,6 +408,14 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 			}
 			if (!hasFinishReason) {
 				throw new Error("Stream ended without finish_reason");
+			}
+
+			// Clean up text block: MiniMax sends thinking content in both reasoning_content
+			// (correct, into a thinking block) and content (as <start_of_think> markers).
+			// Strip the thinking sections so they do not appear in output.
+			const textBlocks = output.content.filter((b) => b.type === "text") as Array<{ type: "text"; text: string }>;
+			for (const tb of textBlocks) {
+				tb.text = tb.text.replace(/<think>[\s\S]*?<\/think>/g, "");
 			}
 
 			stream.push({ type: "done", reason: output.stopReason, message: output });
@@ -1184,5 +1199,6 @@ function getCompat(model: Model<"openai-completions">): ResolvedOpenAICompletion
 		cacheControlFormat: model.compat.cacheControlFormat ?? detected.cacheControlFormat,
 		sendSessionAffinityHeaders: model.compat.sendSessionAffinityHeaders ?? detected.sendSessionAffinityHeaders,
 		supportsLongCacheRetention: model.compat.supportsLongCacheRetention ?? detected.supportsLongCacheRetention,
+		skipThinkingBlock: model.compat.skipThinkingBlock ?? detected.skipThinkingBlock,
 	};
 }

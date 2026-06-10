@@ -6,6 +6,8 @@
 
 ### Fixed
 
+- Fixed MiniMax-M3 prompt caching: M3 only supports passive/automatic caching on the OpenAI-compatible endpoint. Routed M3 to `openai-completions` at `/v1/chat/completions` instead of the Anthropic-compatible `/anthropic/v1/messages` endpoint, which ignores `cache_control` markers.
+- Fixed MiniMax-M3 thinking output: M3 sends thinking in both `reasoning_content` (correct) and `content` (as `` text markers). Strip thinking markers from text and skip creating a duplicate thinking block via the new `skipThinkingBlock` compat flag.
 - Fixed Claude Fable 5 thinking-off requests to omit Anthropic's unsupported `thinking.type: "disabled"` payload ([#5567](https://github.com/earendil-works/pi/pull/5567) by [@tmustier](https://github.com/tmustier)).
 
 ## [0.79.1] - 2026-06-09

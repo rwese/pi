@@ -1154,13 +1154,18 @@ async function loadModelsDevData(): Promise<Model<any>[]> {
 					const m = model as ModelsDevModel;
 					if (m.tool_call !== true) continue;
 
+					const isM3 = modelId.startsWith("MiniMax-M3");
 					models.push({
 						id: modelId,
 						name: m.name || modelId,
-						api: "anthropic-messages",
+						api: isM3 ? "openai-completions" : "anthropic-messages",
 						provider,
-						// MiniMax's Anthropic-compatible API - SDK appends /v1/messages
-						baseUrl,
+						// M3 uses OpenAI-compatible /v1/chat/completions endpoint (passive caching).
+						// M2.x uses Anthropic-compatible /anthropic/v1/messages (explicit cache_control).
+						// Provider name stays "minimax" / "minimax-cn" so existing user configs work.
+						baseUrl: isM3
+							? (provider === "minimax" ? "https://api.minimax.io/v1" : "https://api.minimaxi.com/v1")
+							: baseUrl,
 						reasoning: m.reasoning === true,
 						input: m.modalities?.input?.includes("image") ? ["text", "image"] : ["text"],
 						cost: {
@@ -1171,6 +1176,23 @@ async function loadModelsDevData(): Promise<Model<any>[]> {
 						},
 						contextWindow: m.limit?.context || 4096,
 						maxTokens: m.limit?.output || 4096,
+						// MiniMax-M3 uses OpenAI-compat endpoint with passive caching.
+						// No cacheControlFormat, no explicit markers — MiniMax handles it automatically.
+						...(isM3
+							? {
+									compat: {
+										supportsStore: false,
+										supportsDeveloperRole: false,
+										supportsReasoningEffort: false,
+										maxTokensField: "max_tokens",
+										supportsStrictMode: false,
+										supportsLongCacheRetention: false,
+										// M3 sends thinking in both reasoning_content and content (as<think>markers).
+										// The text cleanup handles content; skip the thinking block creation entirely.
+										skipThinkingBlock: true,
+									},
+								}
+							: {}),
 					});
 				}
 			}
@@ -1743,10 +1765,12 @@ async function generateModels() {
 		}
 	}
 
-	const minimaxDirectSupportedIds = new Set(["MiniMax-M2.7", "MiniMax-M2.7-highspeed", "MiniMax-M3"]);
+	const minimaxDirectSupportedIds = new Set(["MiniMax-M2.7", "MiniMax-M2.7-highspeed"]);
 
 	for (let i = allModels.length - 1; i >= 0; i--) {
 		const candidate = allModels[i];
+		// M3 is routed to openai-completions (minimax-chat provider) and must not be removed.
+		if (candidate.api === "openai-completions") continue;
 		if (
 			(candidate.provider === "minimax" || candidate.provider === "minimax-cn") &&
 			!minimaxDirectSupportedIds.has(candidate.id)
